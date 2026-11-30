@@ -1,0 +1,7 @@
+{
+    "uuid": "monster-xkt08-battery@local",
+    "name": "Monster XKT08 Battery Monitor",
+    "description": "Displays Monster Airmars XKT08 battery percentage in GNOME top panel.",
+    "shell-version": ["46"],
+    "version": 1
+}

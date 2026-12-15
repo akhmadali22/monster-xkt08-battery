@@ -1,385 +1,109 @@
 # GNOME Bluetooth Battery Indicator
 
-A lightweight GNOME Shell extension that displays the battery percentage
-of a selected Bluetooth device in the GNOME top panel.
+A GNOME Shell extension for GJS that discovers Bluetooth devices dynamically via BlueZ over the system D-Bus and displays battery levels for selected connected devices in the GNOME top panel.
 
-The initial implementation was developed and tested on Ubuntu 24.04.5
-LTS with GNOME Shell 46 (Wayland), using a **Monster Airmars XKT08**
-Bluetooth headset/earbuds as the target device.
+The project evolved from a single-device prototype (initially tested with a **Monster Airmars XKT08** headset/earbuds on Ubuntu 24.04.5 LTS, GNOME Shell 46.0, Wayland, and BlueZ) into a multi-device extension with dynamic discovery, GSettings persistence, and a Preferences window.
 
-> **Project status:** Initial implementation completed. The extension
-> can read and display the device battery percentage while the device is
-> connected. The layout was visually verified after logging out and
-> logging back in to the GNOME session.
+> **Project status:** Dynamic discovery, GSettings persistence, `Adw` preferences, lifecycle cleanup, and multi-device panel formatting have been implemented. Live verification has been performed on GNOME Shell 46.0 and BlueZ 5.72; some interactive scenarios (such as live `Monster Airmars XKT08` connection while running, pairing/removal, and physical adapter hot-plug/unplug) remain to be tested or are limited by available hardware.
 
 ## Features
 
--   Displays a compact headphone indicator and battery percentage in the
-    GNOME top panel, for example `🎧 100%`.
--   Reads Bluetooth connection state from BlueZ.
--   Reads battery percentage from the BlueZ `org.bluez.Battery1`
-    interface.
--   Shows the indicator only while the configured device is connected.
--   Updates the displayed percentage when BlueZ emits a battery property
-    change.
--   Uses GNOME Shell's GJS APIs and does not require a separate
-    background daemon.
+-   Dynamically discovers Bluetooth adapters (`org.bluez.Adapter1`), devices (`org.bluez.Device1`), and battery interfaces (`org.bluez.Battery1`) via `org.freedesktop.DBus.ObjectManager.GetManagedObjects` plus `InterfacesAdded`, `InterfacesRemoved`, and `PropertiesChanged` signals.
+-   Supports selecting one or more discovered devices in Preferences and persisting selections with GSettings (`org.gnome.shell.extensions.monster-xkt08-battery`).
+-   Displays a compact panel indicator in the right status area (for example `🎧 100%` for one active device, or `🎧 AB4088 100% · ...` when multiple selected devices are connected).
+-   Clears cached battery percentages on disconnection or interface/device removal so stale battery values are not displayed as current.
+-   Uses event-driven D-Bus updates with `Gio.Cancellable`, signal unsubscription, and bounded retries rather than aggressive polling.
 
-## Tested environment
+## Supported Architecture
 
-  Component                          Tested configuration
-  ---------------------------------- -----------------------
-  Operating system                   Ubuntu 24.04.5 LTS
-  GNOME Shell                        46
-  Session                            Wayland
-  Bluetooth service                  BlueZ
-  Target device                      Monster Airmars XKT08
-  Device battery reported by BlueZ   100% (`0x64`)
+-   **GNOME Shell / GJS (`extension.js`):** Subscribes to BlueZ `ObjectManager` and `Properties` signals on the system bus, maintains in-memory adapter and device models keyed by BlueZ object path and canonical device IDs, reads `org.bluez.Battery1.Percentage` when needed, and updates the top-panel `PanelMenu.Button` indicator.
+-   **Preferences (`prefs.js`):** Implements `ExtensionPreferences` using `Adw.PreferencesWindow`, `Adw.PreferencesPage`, `Adw.PreferencesGroup`, `Adw.ActionRow`, and `Adw.SwitchRow` to list discovered devices, show connection and battery status, and toggle monitored devices.
+-   **Settings Schema (`schemas/org.gnome.shell.extensions.monster-xkt08-battery.gschema.xml`):** Defines the `selected-devices` (`as`) setting, compiled into `schemas/gschemas.compiled`.
 
-Other GNOME Shell versions, distributions, Bluetooth devices, and
-desktop environments have not yet been verified.
+## Dependencies
 
-## How it works
+-   GNOME Shell `46` and GJS (`gi://Gio`, `gi://GLib`, `gi://St`, `gi://Clutter`, `gi://Adw`, `gi://Gtk`).
+-   `BlueZ` running and accessible on the system D-Bus (`org.bluez`).
+-   `glib-compile-schemas` (from GLib / GIO development or runtime tools) when compiling or updating the GSettings schema.
+-   No separate background daemon or external runtime package is required.
 
-The extension communicates with BlueZ over the system D-Bus.
+## Installation and Upgrade Instructions
 
-### D-Bus interfaces
+1.  Place or update the extension files in `~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local`:
+    -   `extension.js`
+    -   `prefs.js`
+    -   `metadata.json`
+    -   `README.md`
+    -   `schemas/org.gnome.shell.extensions.monster-xkt08-battery.gschema.xml`
+2.  Compile the GSettings schema:
 
-  -----------------------------------------------------------------------------------
-  Interface                           Property / signal       Purpose
-  ----------------------------------- ----------------------- -----------------------
-  `org.bluez.Device1`                 `Connected`             Determines whether the
-                                                              configured device is
-                                                              connected.
-
-  `org.bluez.Battery1`                `Percentage`            Provides the battery
-                                                              percentage.
-
-  `org.freedesktop.DBus.Properties`   `Get`                   Reads the current
-                                                              property values.
-
-  `org.freedesktop.DBus.Properties`   `PropertiesChanged`     Notifies the extension
-                                                              when connection or
-                                                              battery properties
-                                                              change.
-  -----------------------------------------------------------------------------------
-
-The target device object path in the tested setup was:
-
-``` text
-/org/bluez/hci0/dev_41_42_D9_17_B6_49
-```
-
-The device path contains the Bluetooth address. **Do not publish your
-own device's Bluetooth address in a public repository unless you
-explicitly intend to disclose it.** Replace the example address with a
-placeholder in documentation and configure the actual device locally.
-
-### Connection and battery-read sequence
-
-1.  The extension creates a panel indicator and subscribes to BlueZ
-    property-change signals.
-2.  It reads `Connected` from `org.bluez.Device1`.
-3.  If the device is connected, it requests `Percentage` from
-    `org.bluez.Battery1`.
-4.  When the device connects later, the `PropertiesChanged` signal
-    triggers another battery read.
-5.  When the battery percentage changes, the extension updates the panel
-    label.
-6.  When the device disconnects, the indicator is hidden and the cached
-    percentage can be cleared.
-
-**Important BlueZ behavior:** `org.bluez.Battery1` may not be available
-while a device is disconnected or before its services have been
-resolved. The extension must not assume that the battery interface
-exists at startup. Read the connection state first, then read the
-battery percentage only after the device is connected. Handle a
-temporarily missing battery interface without crashing the extension.
-
-## Project structure
-
-The local extension directory used during development:
-
-``` text
-~/.local/share/gnome-shell/extensions/
-└── monster-xkt08-battery@local/
-    ├── extension.js
-    └── metadata.json
-```
-
-A public repository can use a similar structure:
-
-``` text
-gnome-bluetooth-battery/
-├── README.md
-├── LICENSE
-├── extension.js
-├── metadata.json
-└── .gitignore
-```
-
-The `LICENSE` file should be added after the maintainer chooses a
-license. Do not assume that the project is MIT-licensed until that file
-is deliberately added.
-
-## Configuration
-
-The initial prototype targets one Bluetooth device through a fixed BlueZ
-object path in `extension.js`:
-
-``` javascript
-const DEVICE_PATH = "/org/bluez/hci0/dev_41_42_D9_17_B6_49";
-```
-
-To use the extension with another device, replace the path with the
-device's BlueZ object path.
-
-Find the connected device and its properties:
-
-``` bash
-bluetoothctl devices
-bluetoothctl info XX:XX:XX:XX:XX:XX
-```
-
-Convert a Bluetooth address to the usual BlueZ object-path form:
-
--   Prefix: `/org/bluez/hci0/dev_`
--   Replace each `:` in the address with `_`
-
-For example:
-
-``` text
-AA:BB:CC:11:22:33
-```
-
-becomes:
-
-``` text
-/org/bluez/hci0/dev_AA_BB_CC_11_22_33
-```
-
-The adapter component (`hci0`) may differ on systems with multiple
-Bluetooth adapters. A future version should discover the device object
-path dynamically instead of requiring users to edit JavaScript.
-
-## Installation for development
-
-1.  Create the extension directory:
-
-    ``` bash
-    mkdir -p ~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local
+    ```bash
+    glib-compile-schemas ~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local/schemas
     ```
 
-2.  Copy `extension.js` and `metadata.json` into that directory.
+3.  Verify that `metadata.json` has `"uuid": "monster-xkt08-battery@local"`, `"shell-version": ["46"]`, and `"settings-schema": "org.gnome.shell.extensions.monster-xkt08-battery"`.
+4.  Enable or reload the extension:
 
-3.  Check that the UUID in `metadata.json` matches the directory name:
-
-    ``` json
-    {
-      "uuid": "monster-xkt08-battery@local",
-      "name": "Bluetooth Battery Indicator",
-      "description": "Displays the battery percentage of a selected Bluetooth device in the GNOME top panel.",
-      "shell-version": ["46"]
-    }
-    ```
-
-    This is an example metadata file. Adjust `shell-version` to the
-    GNOME Shell versions actually tested by the project.
-
-4.  Enable the extension:
-
-    ``` bash
+    ```bash
     gnome-extensions enable monster-xkt08-battery@local
-    ```
-
-5.  Check its status:
-
-    ``` bash
     gnome-extensions info monster-xkt08-battery@local
     ```
 
-6.  To disable it:
+    To open Preferences:
 
-    ``` bash
-    gnome-extensions disable monster-xkt08-battery@local
+    ```bash
+    gnome-extensions prefs monster-xkt08-battery@local
     ```
 
-For development, restart or reload the extension after changing its
-files. On GNOME Wayland, a full logout and login may be necessary to
-apply some Shell or panel layout changes. Save open work before logging
-out.
+    **Upgrading from the single-device prototype:** Remove any reliance on hardcoded object paths in `extension.js`, compile the new GSettings schema in `schemas/`, and select your desired devices in Preferences. On GNOME Shell Wayland, logging out and logging back in may be required if Shell state or panel layout needs a full session restart.
 
-## Verifying BlueZ battery support
+## Device Discovery Explanation
 
-Before debugging the extension, verify that BlueZ reports a battery
-value for the device:
+-   At startup (and after bounded retries if a transient D-Bus error occurs), the extension calls `GetManagedObjects` on `org.bluez` at object path `/` (`BLUEZ_ROOT_PATH`).
+-   It inspects returned objects for `org.bluez.Adapter1`, `org.bluez.Device1`, and `org.bluez.Battery1` (either on the device path itself or on a child path under the device path).
+-   Ongoing changes are tracked event-driven via `InterfacesAdded`, `InterfacesRemoved`, and `PropertiesChanged` without polling loops.
+-   Devices are matched to saved selections using canonical identifiers (`addr:<MAC>` when `Address` is present, falling back to `path:<object_path>`) so selection does not depend on a hardcoded object path in code.
 
-``` bash
-bluetoothctl info XX:XX:XX:XX:XX:XX
-```
+## Battery Capability Limitations
 
-A device that exposes battery information may show output similar to:
+-   The extension only displays battery percentages reported by BlueZ (`org.bluez.Battery1.Percentage`). It does not fabricate, estimate, or interpolate battery levels.
+-   Many Bluetooth devices do not expose `org.bluez.Battery1` at all, or only expose it while connected and after service resolution completes.
+-   When a device disconnects or `org.bluez.Battery1` is removed, cached percentage values are cleared (`null`) rather than kept as current readings.
+-   Separate left/right earbud or charging-case percentages are not split out unless BlueZ exposes them separately; only standard `Battery1.Percentage` values are read.
 
-``` text
-Connected: yes
-Battery Percentage: 0x64 (100)
-```
+## Device Selection Instructions
 
-`0x64` is hexadecimal for decimal `100`.
-
-You can also inspect the D-Bus object:
-
-``` bash
-busctl tree org.bluez
-busctl introspect org.bluez \
-  /org/bluez/hci0/dev_XX_XX_XX_XX_XX_XX
-```
-
-Check whether `org.bluez.Battery1` is present while the device is
-connected. Its absence while disconnected does not necessarily indicate
-a fault.
+1.  Open extension preferences via `gnome-extensions prefs monster-xkt08-battery@local` or the Extensions app.
+2.  Review the discovered devices under **Monitored Devices**, which show each device's alias/name and current connection/battery state.
+3.  Toggle the switch next to one or more devices to add or remove them from monitoring.
+4.  Selections are saved immediately to GSettings (`selected-devices`) and restored across extension disable/enable cycles and GNOME Shell restarts.
+5.  If a selected device is currently disconnected or temporarily absent from BlueZ, its selection remains stored in GSettings and the panel indicator shows only connected selected devices.
 
 ## Troubleshooting
 
-### The indicator does not appear
+-   **Indicator does not appear:** Verify the extension is enabled (`gnome-extensions info monster-xkt08-battery@local`), at least one selected device is currently **Connected**, and check Shell logs with `journalctl -b _COMM=gnome-shell --no-pager`.
+-   **Preferences fail to open or settings do not save:** Confirm `schemas/gschemas.compiled` exists and matches `schemas/org.gnome.shell.extensions.monster-xkt08-battery.gschema.xml`, then re-run `glib-compile-schemas` if needed.
+-   **Battery percentage is missing:** Check `bluetoothctl info <DEVICE>` or `busctl` while connected to see whether `org.bluez.Battery1` is exposed by the device and BlueZ.
+-   **Changes after editing files on Wayland:** Re-enable the extension or log out and log back in if GNOME Shell requires a session restart to reload modules or panel state.
 
--   Confirm that the extension is enabled:
+## Privacy Considerations
 
-    ``` bash
-    gnome-extensions info monster-xkt08-battery@local
-    ```
+-   All Bluetooth discovery and battery queries run locally against the system D-Bus (`org.bluez`) with no network or cloud services.
+-   The Preferences UI displays device names/aliases and connection/battery status rather than exposing Bluetooth MAC addresses in labels.
+-   Do not include real Bluetooth MAC addresses, hostnames, usernames, or unredacted system logs in public issues, screenshots, or documentation.
 
--   Confirm that the configured `DEVICE_PATH` matches the device's BlueZ
-    object path.
+## Tested GNOME and BlueZ Versions
 
--   Confirm that the device is connected.
+| Component | Tested Version / Environment | Notes |
+| :--- | :--- | :--- |
+| Operating System | Linux 6.11.0-17-generic (Ubuntu 24.04.5 LTS) | Wayland session |
+| GNOME Shell | `46.0` | Verified GJS `Adw` 1.5 / `Gtk` 4.14 environment |
+| BlueZ | `5.72` | Verified `ObjectManager.GetManagedObjects` on `/` |
+| Verified Devices in Environment | `AB4088` (connected, `Battery1` 100%), `Monster Airmars XKT08` (paired, disconnected during test), `Elite XL 2S` (paired, disconnected during test) | Other Bluetooth devices and GNOME Shell versions beyond 46.0 have not been tested |
 
--   Check GNOME Shell logs:
+## Known Limitations
 
-    ``` bash
-    journalctl -b _COMM=gnome-shell --no-pager
-    ```
-
-### The percentage is unavailable or a D-Bus error says `No such interface 'org.bluez.Battery1'`
-
-The extension may be requesting the battery property before the device
-is connected. Read `org.bluez.Device1.Connected` first, and only request
-`org.bluez.Battery1.Percentage` after the connection state is true.
-
-Some devices do not expose battery information through BlueZ. The
-extension cannot display a percentage that the device or Bluetooth stack
-does not provide.
-
-### The label alignment does not change after editing
-
-GNOME Shell may retain the previous extension or panel layout until the
-session is restarted. On Wayland, log out and log back in, then check
-the result. Also verify that the edited file is the one installed under
-the extension UUID directory.
-
-### Inspecting the device
-
-``` bash
-bluetoothctl info XX:XX:XX:XX:XX:XX
-```
-
-Use the actual device address locally. Avoid pasting or publishing it in
-public issue reports unless necessary.
-
-## Current limitations
-
--   The prototype uses a fixed Bluetooth device object path.
--   It is primarily tested with one device model.
--   It has not been validated across multiple Bluetooth adapters.
--   Device discovery and selection are not yet provided through a
-    preferences UI.
--   Battery reporting depends on the Bluetooth device and BlueZ exposing
-    `org.bluez.Battery1`.
--   The extension currently presents a simple text indicator rather than
-    a detailed battery menu.
--   GNOME Shell compatibility beyond the tested version has not yet been
-    established.
-
-## Development roadmap
-
-Suggested next steps, in priority order:
-
-### 1. Make device selection configurable
-
--   Discover devices through BlueZ's `org.bluez.Adapter1` and
-    `org.freedesktop.DBus.ObjectManager`.
--   Let users select a device instead of hardcoding a MAC-derived object
-    path.
--   Persist the selected device using GNOME extension settings
-    (`GSettings`).
-
-### 2. Improve connection and D-Bus lifecycle handling
-
--   Handle device removal and re-pairing.
--   Handle Bluetooth adapter changes and multiple adapters.
--   Wait for service resolution where appropriate.
--   Handle temporary D-Bus errors and retry safely.
--   Cancel outstanding asynchronous calls and unsubscribe from signals
-    when disabling the extension.
--   Avoid duplicate reads when a connection signal and an initial
-    property read happen close together.
-
-### 3. Improve the panel UI
-
--   Support configurable icons and label formats.
--   Improve vertical alignment across GNOME Shell themes and font
-    rendering.
--   Consider a panel menu with device name, connection state, and
-    battery percentage.
--   Keep the panel indicator compact and accessible.
-
-### 4. Support multiple devices
-
--   Display more than one selected Bluetooth device.
--   Support separate left/right earbud battery levels when the device
-    exposes them.
--   Distinguish headset, mouse, keyboard, and other Bluetooth device
-    categories.
-
-### 5. Improve compatibility and quality
-
--   Test against multiple GNOME Shell versions.
--   Add structured logging and clear error messages.
--   Add installation and upgrade instructions for public users.
--   Add screenshots and a short demonstration to the repository.
--   Validate metadata and extension behavior before publishing releases.
-
-## Contributing
-
-Contributions are welcome. Before submitting a change:
-
-1.  Describe the problem and the expected behavior.
-2.  Include GNOME Shell and distribution versions.
-3.  Include relevant, sanitized logs.
-4.  Avoid publishing Bluetooth MAC addresses, machine-specific paths, or
-    other personal device information.
-5.  Test connection, disconnection, and battery updates.
-6.  Keep changes focused so regressions are easier to identify.
-
-For bug reports, include whether the device reports a battery percentage
-in `bluetoothctl info` while connected.
-
-## Privacy
-
-The extension needs access to local BlueZ D-Bus properties to read
-device connection and battery information. The prototype does not need
-an internet service or remote account. Do not include real Bluetooth
-addresses, hostnames, usernames, or personal logs in public screenshots
-or issue reports.
-
-## License
-
-No license has been selected in this project document. Choose and add a
-license before inviting public contributions. Without an explicit
-license, others generally do not receive the usual permissions to reuse,
-modify, or redistribute the code.
-
-## Acknowledgements
-
--   GNOME Shell and its GJS extension APIs.
--   BlueZ for Bluetooth device management and D-Bus interfaces.
+-   Only GNOME Shell `46` is listed in `metadata.json`; other GNOME Shell versions are untested.
+-   Live testing in this environment was performed while `Monster Airmars XKT08` and `Elite XL 2S` were disconnected, and physical adapter removal/addition was not hot-plugged during testing.
+-   To keep the top panel compact when multiple selected devices are active, device labels are shortened and joined with `·`, which may truncate very long device names.
+-   No `LICENSE` file is currently present in the repository.

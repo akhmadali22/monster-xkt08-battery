@@ -1,7 +1,10 @@
 {
     "uuid": "monster-xkt08-battery@local",
-    "name": "Monster XKT08 Battery Monitor",
-    "description": "Displays Monster Airmars XKT08 battery percentage in GNOME top panel.",
-    "shell-version": ["46"],
-    "version": 1
+    "name": "Bluetooth Battery Indicator",
+    "description": "Displays battery levels for selected Bluetooth devices in the GNOME top panel.",
+    "shell-version": [
+        "46"
+    ],
+    "settings-schema": "org.gnome.shell.extensions.monster-xkt08-battery",
+    "version": 2
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="monster-xkt08-battery">
+  <schema id="org.gnome.shell.extensions.monster-xkt08-battery" path="/org/gnome/shell/extensions/monster-xkt08-battery/">
+    <key name="selected-devices" type="as">
+      <default>[]</default>
+      <summary>Selected Bluetooth devices to monitor</summary>
+      <description>
+        List of persisted Bluetooth device identifiers (canonical device keys or
+        BlueZ object paths) selected by the user for top-panel battery monitoring.
+      </description>
+    </key>
+  </schema>
+</schemalist>

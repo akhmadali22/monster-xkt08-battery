@@ -27,35 +27,117 @@ The project evolved from a single-device prototype (initially tested with a **Mo
 -   `glib-compile-schemas` (from GLib / GIO development or runtime tools) when compiling or updating the GSettings schema.
 -   No separate background daemon or external runtime package is required.
 
-## Installation and Upgrade Instructions
+## Easy Installation (Recommended)
 
-1.  Place or update the extension files in `~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local`:
-    -   `extension.js`
-    -   `prefs.js`
-    -   `metadata.json`
-    -   `README.md`
-    -   `schemas/org.gnome.shell.extensions.monster-xkt08-battery.gschema.xml`
-2.  Compile the GSettings schema:
+This method is intended for users who are not familiar with manually installing GNOME Shell extensions.
+
+### 1. Download the extension
+
+1. Open the [project repository](https://github.com/akhmadali22/monster-xkt08-battery).
+2. Click **Code** and choose **Download ZIP**.
+3. Extract the downloaded ZIP file.
+
+### 2. Open a terminal in the extracted folder
+
+Open the extracted project folder. Make sure you can see files such as `metadata.json`, `extension.js`, and the `schemas` folder.
+
+Right-click an empty area inside that folder and choose **Open in Terminal**. The exact wording may differ depending on your file manager.
+
+### 3. Install the extension
+
+Copy and paste these commands into the terminal:
+
+```bash
+DEST="$HOME/.local/share/gnome-shell/extensions/monster-xkt08-battery@local"
+mkdir -p "$DEST"
+cp -r ./* "$DEST"/
+glib-compile-schemas "$DEST/schemas"
+```
+
+**Important:** Run the commands from inside the extracted project folder, the folder that contains `metadata.json`. Do not run them from the ZIP file or from a different directory.
+
+### 4. Restart your GNOME session
+
+Log out of Ubuntu and log back in. This allows GNOME Shell to detect the newly installed extension. Your open applications will be closed, so save your work first.
+
+### 5. Enable the extension
+
+Open the **Extensions** application, find **Monster XKT08 Battery Indicator**, and switch it on.
+
+Alternatively, enable it from the terminal:
+
+```bash
+gnome-extensions enable monster-xkt08-battery@local
+```
+
+### 6. Choose which Bluetooth devices to monitor
+
+Open the extension preferences:
+
+```bash
+gnome-extensions prefs monster-xkt08-battery@local
+```
+
+Under **Monitored Devices**, turn on the switch for each Bluetooth device whose battery level you want to display.
+
+The indicator appears in the GNOME top panel when a selected device is connected and BlueZ reports its battery percentage.
+
+## Update the Extension
+
+To install a newer version:
+
+1. Download the latest ZIP from the [project repository](https://github.com/akhmadali22/monster-xkt08-battery) and extract it.
+2. Open a terminal in the extracted folder containing `metadata.json`.
+3. Run the same installation commands from step 3 above.
+4. Log out and log back in if GNOME Shell does not reload the updated extension.
+
+Your selected-device preferences are stored in GSettings and should normally remain intact when the extension files are replaced.
+
+## Uninstall the Extension
+
+Run these commands in a terminal:
+
+```bash
+gnome-extensions disable monster-xkt08-battery@local
+rm -rf ~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local
+```
+
+Then log out and log back in if the extension indicator remains visible.
+
+## Manual Installation (Advanced)
+
+If you prefer to install or update the extension manually:
+
+1. Copy the extension files into `~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local`:
+    - `extension.js`
+    - `prefs.js`
+    - `metadata.json`
+    - `README.md`
+    - The `schemas/` directory, including `org.gnome.shell.extensions.monster-xkt08-battery.gschema.xml`
+2. Compile the GSettings schema:
 
     ```bash
     glib-compile-schemas ~/.local/share/gnome-shell/extensions/monster-xkt08-battery@local/schemas
     ```
 
-3.  Verify that `metadata.json` has `"uuid": "monster-xkt08-battery@local"`, `"shell-version": ["46"]`, and `"settings-schema": "org.gnome.shell.extensions.monster-xkt08-battery"`.
-4.  Enable or reload the extension:
+3. Verify that `metadata.json` contains the expected UUID, GNOME Shell version, and settings schema:
+    - `"uuid": "monster-xkt08-battery@local"`
+    - `"shell-version": ["46"]`
+    - `"settings-schema": "org.gnome.shell.extensions.monster-xkt08-battery"`
+4. Enable and inspect the extension:
 
     ```bash
     gnome-extensions enable monster-xkt08-battery@local
     gnome-extensions info monster-xkt08-battery@local
     ```
 
-    To open Preferences:
+5. Open Preferences:
 
     ```bash
     gnome-extensions prefs monster-xkt08-battery@local
     ```
 
-    **Upgrading from the single-device prototype:** Remove any reliance on hardcoded object paths in `extension.js`, compile the new GSettings schema in `schemas/`, and select your desired devices in Preferences. On GNOME Shell Wayland, logging out and logging back in may be required if Shell state or panel layout needs a full session restart.
+On GNOME Shell running on Wayland, logging out and logging back in may be required after installing or updating files.
 
 ## Device Discovery Explanation
 
